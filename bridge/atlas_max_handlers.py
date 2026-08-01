@@ -380,6 +380,64 @@ def cmd_vray_sky_setup(params: dict) -> dict:
     }
 
 
+def _as_attr_type(owner, name: str, value):
+    """
+    Convert a JSON value to whatever the attribute it is going into already is.
+
+    ``to_mxs`` maps an explicit ``{"__color__": [...]}`` and passes a bare list
+    through as a Python list, but a three-element *tuple* matches neither branch
+    and arrives at pymxs unconverted. Assigning that to ``diffuse`` was accepted
+    and did nothing: the material kept its 127.5 grey and reported it as applied.
+
+    Three numbers are ambiguous on their own -- Color and Point3 look identical
+    in JSON -- so the ambiguity is resolved by reading what is already there.
+    The attribute's own type is the only authority that cannot be guessed wrong.
+    """
+    if isinstance(value, dict) or not isinstance(value, (list, tuple)):
+        return to_mxs(value)
+    if len(value) != 3 or not all(isinstance(v, (int, float)) for v in value):
+        return to_mxs(value)
+
+    try:
+        current = getattr(owner, name)
+    except Exception:
+        return to_mxs(value)
+
+    r, g, b = (float(v) for v in value)
+    if all(hasattr(current, a) for a in ("r", "g", "b")):
+        return rt.Color(r, g, b)
+    if all(hasattr(current, a) for a in ("x", "y", "z")):
+        return rt.Point3(r, g, b)
+    return to_mxs(value)
+
+
+def _same_value(landed, asked) -> bool:
+    """
+    Did the write take? Compared loosely enough for float storage, strictly
+    enough to catch a value that never moved.
+
+    The wrapper forms are unwrapped first. ``{"__color__": [74, 88, 112]}`` and
+    ``[74.0, 88.0, 112.0]`` are the same colour written two ways, and comparing
+    them raw called every correct preset a failure.
+    """
+    if isinstance(asked, dict):
+        for key in ("__color__", "__point3__"):
+            if key in asked:
+                asked = asked[key]
+                break
+
+    if isinstance(asked, (list, tuple)) and isinstance(landed, (list, tuple)):
+        if len(asked) != len(landed):
+            return False
+        return all(abs(float(a) - float(b)) <= 1e-3 * max(1.0, abs(float(a)))
+                   for a, b in zip(asked, landed))
+    if isinstance(asked, bool) or isinstance(landed, bool):
+        return bool(asked) == bool(landed)
+    if isinstance(asked, (int, float)) and isinstance(landed, (int, float)):
+        return abs(float(asked) - float(landed)) <= 1e-3 * max(1.0, abs(float(asked)))
+    return landed == asked
+
+
 def cmd_assign_material(params: dict) -> dict:
     """
     Create a VRayMtl and assign it to one or more nodes.
@@ -428,8 +486,15 @@ def cmd_assign_material(params: dict) -> dict:
             )
             continue
         try:
-            setattr(mtl, name, to_mxs(value))
-            applied[name] = coerce(getattr(mtl, name))
+            setattr(mtl, name, _as_attr_type(mtl, name, value))
+            landed = coerce(getattr(mtl, name))
+            if _same_value(landed, value):
+                applied[name] = landed
+            else:
+                rejected[name] = (
+                    f"asked for {value!r}, material still reads {landed!r}. The "
+                    f"assignment was accepted and did nothing."
+                )
         except Exception as exc:
             rejected[name] = f"{type(exc).__name__}: {exc}"
 
