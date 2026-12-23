@@ -45,6 +45,12 @@ class Source:
     notice: str
     verbatim: bool = False
     caveat: str | None = None
+    # Some licences attach further mandatory text to the same act of
+    # distribution. Copernicus Art. 6(c) is a verbatim liability disclaimer and
+    # 6(d) an obligation not to imply official endorsement — both required
+    # alongside the copyright notice, not instead of it.
+    disclaimer: str | None = None
+    non_endorsement: str | None = None
 
     def render(self) -> str:
         lines = [f"{self.name}", f"  Licence: {self.licence}"]
@@ -53,14 +59,42 @@ class Source:
         else:
             lines.append("  Notice:")
         lines += [f"    {line}" for line in _wrap(self.notice)]
+        if self.disclaimer:
+            lines.append("  Liability disclaimer (must be reproduced verbatim):")
+            lines += [f"    {line}" for line in _wrap(self.disclaimer)]
+        if self.non_endorsement:
+            lines.append("  Non-endorsement:")
+            lines += [f"    {line}" for line in _wrap(self.non_endorsement)]
         if self.caveat:
             lines.append("  Note:")
             lines += [f"    {line}" for line in _wrap(self.caveat)]
         return "\n".join(lines)
 
 
-# The Copernicus wording is fixed by the licence. Do not reflow, abbreviate or
-# "tidy" it — the requirement is the exact string.
+# The Copernicus wording is fixed by the licence (Article 6). Do not reflow,
+# abbreviate or "tidy" it — the requirement is the exact string.
+#
+# Article 6 attaches three obligations to distributing the DEM, not one: the
+# copyright notice (6(a) unmodified / 6(b) modified), a verbatim liability
+# disclaimer (6(c)), and a bar on implying official endorsement (6(d)). (c) and
+# (d) apply "modified or not", so both source records below carry them.
+
+# 6(c): the exact sentence the licence requires wherever the DEM — modified or
+# not — is distributed or communicated to the public. Verbatim, like the notice.
+_COPERNICUS_DISCLAIMER = (
+    "The organisations in charge of the Copernicus programme by law or by "
+    "delegation do not incur any liability for any use of the Copernicus "
+    "WorldDEM-30"
+)
+
+# 6(d): not a fixed string the licence dictates — an obligation. This states
+# compliance in the manifest so a distributed build cannot be read as endorsed.
+_COPERNICUS_NON_ENDORSEMENT = (
+    "This work is not officially endorsed by the Provider (Airbus Defence and "
+    "Space GmbH), the Licensor, or any entities in charge of the Copernicus "
+    "programme or the delivery of Copernicus data and information under it."
+)
+
 COPERNICUS = Source(
     name="Copernicus DEM GLO-30 (terrain)",
     licence="Free, worldwide, non-exclusive; verbatim notice required",
@@ -70,6 +104,8 @@ COPERNICUS = Source(
         "reserved"
     ),
     verbatim=True,
+    disclaimer=_COPERNICUS_DISCLAIMER,
+    non_endorsement=_COPERNICUS_NON_ENDORSEMENT,
 )
 
 # The distinct wording required when the elevation data has been altered rather
@@ -83,6 +119,8 @@ COPERNICUS_MODIFIED = Source(
         "the European Union and ESA; all rights reserved"
     ),
     verbatim=True,
+    disclaimer=_COPERNICUS_DISCLAIMER,
+    non_endorsement=_COPERNICUS_NON_ENDORSEMENT,
 )
 
 OPENSTREETMAP = Source(

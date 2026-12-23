@@ -69,6 +69,28 @@ def test_both_copernicus_notices_are_marked_verbatim():
     assert COPERNICUS.verbatim and COPERNICUS_MODIFIED.verbatim
 
 
+def test_copernicus_disclaimer_is_exact():
+    """
+    Article 6(c): a verbatim liability sentence required wherever the DEM is
+    distributed, modified or not. Separate obligation from the copyright notice,
+    and just as fixed — no reflowing or abbreviating.
+    """
+    expected = (
+        "The organisations in charge of the Copernicus programme by law or by "
+        "delegation do not incur any liability for any use of the Copernicus "
+        "WorldDEM-30"
+    )
+    assert COPERNICUS.disclaimer == expected
+    assert COPERNICUS_MODIFIED.disclaimer == expected
+
+
+def test_copernicus_non_endorsement_is_present():
+    """Article 6(d): the manifest must not imply the work is officially endorsed."""
+    assert COPERNICUS.non_endorsement
+    assert "not officially endorsed" in COPERNICUS.non_endorsement
+    assert COPERNICUS_MODIFIED.non_endorsement == COPERNICUS.non_endorsement
+
+
 def test_osm_and_openmeteo_are_not_marked_verbatim():
     """Only claim a wording is fixed where it actually is."""
     assert not OPENSTREETMAP.verbatim
@@ -81,8 +103,27 @@ def test_verbatim_notice_survives_rendering_unaltered():
     lines must reproduce the notice exactly.
     """
     rendered = COPERNICUS.render()
-    body = rendered.split("verbatim):", 1)[1]
+    body = rendered.split("Notice (must be reproduced verbatim):", 1)[1]
+    body = body.split("Liability disclaimer", 1)[0]
     assert " ".join(body.split()) == COPERNICUS.notice
+
+
+def test_verbatim_disclaimer_survives_rendering_unaltered():
+    """The 6(c) disclaimer is verbatim too — rejoining its rendered lines must
+    reproduce it exactly, with nothing from the notice above or the clause below."""
+    rendered = COPERNICUS.render()
+    body = rendered.split("Liability disclaimer (must be reproduced verbatim):", 1)[1]
+    body = body.split("Non-endorsement:", 1)[0]
+    assert " ".join(body.split()) == COPERNICUS.disclaimer
+
+
+def test_terrain_build_carries_all_copernicus_obligations():
+    """A distributed terrain build must emit the 6(a/b) notice, the 6(c)
+    disclaimer and the 6(d) non-endorsement — all three, not just the notice."""
+    text = manifest_for_build(terrain_used=True, terrain_modified=True).render()
+    assert "produced using Copernicus WorldDEM-30" in text  # 6(b)
+    assert "do not incur any liability" in text  # 6(c)
+    assert "not officially endorsed" in text  # 6(d)
 
 
 def test_verbatim_sources_are_reported():
