@@ -559,6 +559,22 @@ def test_create_mesh_is_registered_for_batch(fresh_runtime):
     assert all(fresh_runtime.getNodeByName(n) for n in ("a", "b"))
 
 
+@pytest.mark.parametrize("stop", [True, False])
+def test_create_meshes_respects_stop_across_chunks(fresh_runtime, monkeypatch, stop):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "server"))
+    from maxbridge import MaxBridge
+
+    client = MaxBridge()
+    monkeypatch.setattr(client, "_send", lambda request, timeout: handlers.run_job(request))
+    good = _mesh_params(name="good")
+    meshes = [("bad", good["verts"], [[0, 1, 99]]),
+              ("second", good["verts"], good["faces"]),
+              ("third", good["verts"], good["faces"])]
+    results = client.create_meshes(meshes, chunk=2, stop_on_error=stop)
+    assert [step["ok"] for step in results] == ([False] if stop else [False, True, True])
+    assert bool(fresh_runtime.getNodeByName("third")) == (not stop)
+
+
 def test_batch_of_meshes_survives_one_bad_building(fresh_runtime):
     """One badly-mapped footprint must cost that building, not the whole chunk."""
     out = handlers.run_job(

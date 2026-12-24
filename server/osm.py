@@ -273,9 +273,19 @@ def parse_overpass(payload: dict, *, include_parts: bool = False) -> list[Buildi
     One malformed multipolygon in a thousand-building city block should cost
     that building, not the scene.
     """
-    buildings: list[Building] = []
+    # Overpass may return HTTP 200 and partial results after a runtime failure.
+    if not isinstance(payload, dict):
+        raise OverpassError("Expected an Overpass JSON object")
+    if payload.get("remark"):
+        raise OverpassError(f"Overpass reported: {payload['remark']}")
+    elements = payload.get("elements")
+    if not isinstance(elements, list):
+        raise OverpassError("Missing or malformed Overpass elements list")
 
-    for element in payload.get("elements") or []:
+    buildings: list[Building] = []
+    for element in elements:
+        if not isinstance(element, dict) or not isinstance(element.get("type"), str):
+            raise OverpassError("Malformed Overpass element")
         kind = element.get("type")
         tags = {str(k): str(v) for k, v in (element.get("tags") or {}).items()}
 
@@ -367,7 +377,16 @@ def _parse_relation(element: dict, tags: dict) -> Building | None:
         return None
 
     outer = max(outer_rings, key=_abs_ring_area)
-    inners = [r for r in assemble_rings(inner_segments) if len(r) >= 3]
+    inners = []
+    for ring in assemble_rings(inner_segments):
+        # Valid rings do not cross. The smallest enclosing outer owns this
+        # courtyard, including when an island lies inside a larger courtyard.
+        owner = min(
+            (candidate for candidate in outer_rings if _contains_point(candidate, ring[0])),
+            key=_abs_ring_area, default=None,
+        )
+        if owner is outer:
+            inners.append(ring)
 
     building = Building(
         osm_id=int(element.get("id", 0)),
@@ -475,6 +494,20 @@ def assemble_rings(
     return rings
 
 
+def _contains_point(ring: list[tuple[float, float]], point: tuple[float, float]) -> bool:
+    """Odd numbers of crossings along an eastward ray mean the point is inside."""
+    lat, lon = point
+    inside = False
+    y0, x0 = ring[-1]
+    for y1, x1 in ring:
+        if (y0 > lat) != (y1 > lat):
+            crossing = x0 + (lat - y0) * (x1 - x0) / (y1 - y0)
+            if crossing > lon:
+                inside = not inside
+        y0, x0 = y1, x1
+    return inside
+
+
 def _abs_ring_area(ring: list[tuple[float, float]]) -> float:
     """
     Unsigned shoelace area in degrees squared — for *comparing* rings only.
@@ -548,6 +581,8 @@ def _parse_length_m(raw: str | None) -> float | None:
     # marker ("12 6") is not valid OSM and is not guessed at here.
     if inches_raw:
         return None
+    if unit in {'"', "\u2033"}:
+        return value * 0.0254
     return value
 
 

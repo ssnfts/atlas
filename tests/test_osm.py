@@ -57,6 +57,8 @@ def test_european_decimal_comma():
 @pytest.mark.parametrize(
     "raw,expected",
     [
+        ('120"', 3.048),
+        ("120\u2033", 3.048),
         ("40 ft", 12.192),
         ("40ft", 12.192),
         ("40 feet", 12.192),
@@ -398,6 +400,19 @@ def test_largest_outer_ring_wins_when_several_are_disjoint():
 
 # ── Ring assembly ─────────────────────────────────────────────────────────────
 
+def test_courtyards_follow_their_own_outer_ring():
+    detached = [(lat / 2, lon / 2 + 0.005) for lat, lon in OUTER]
+    courtyard = [(lat / 2, lon / 2 + 0.005) for lat, lon in INNER]
+    members = [
+        _member(ring + ring[:1], role)
+        for ring, role in [(detached, "outer"), (courtyard, "inner"),
+                           (OUTER, "outer"), (INNER, "inner")]
+    ]
+    relation = {"type": "relation", "tags": {"building": "yes"}, "members": members}
+    building, = parse_overpass({"elements": [relation]})
+    assert building.inners == [INNER]
+
+
 def test_assemble_handles_reversed_segments():
     """Member ways have arbitrary direction; half of them need flipping."""
     segments = [
@@ -471,6 +486,17 @@ def no_sleep(monkeypatch):
 
 def _payload_with_one_building():
     return {"elements": [_way(1, SQUARE, {"building": "yes"})]}
+
+
+@pytest.mark.parametrize("payload", [
+    {"remark": "runtime error: Query timed out", "elements": []},
+    {**_payload_with_one_building(), "remark": "runtime error: Query timed out"},
+    {}, {"elements": {}}, {"elements": [None]}, [],
+])
+def test_http_success_does_not_hide_overpass_errors(monkeypatch, payload):
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **kw: _Response(payload))
+    with pytest.raises(osm_module.OverpassError):
+        osm_module.fetch_buildings(BBOX)
 
 
 def test_a_transient_504_is_retried(monkeypatch, no_sleep):

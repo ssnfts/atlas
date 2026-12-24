@@ -296,7 +296,10 @@ class MaxBridge:
                 }
                 for name, verts, faces in meshes[start:start + chunk]
             ]
-            results += self.batch(steps, stop_on_error=stop_on_error, timeout=timeout)
+            batch = self.batch(steps, stop_on_error=stop_on_error, timeout=timeout)
+            results.extend(batch)
+            if stop_on_error and any(not step["ok"] for step in batch):
+                break
         return results
 
     def list_renderers(self, timeout: float = 60.0) -> dict:

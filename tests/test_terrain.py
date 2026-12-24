@@ -273,6 +273,32 @@ def test_mesh_normals_point_up():
         assert zcross > 0, "terrain triangle is wound clockwise from above"
 
 
+def test_mesh_uses_frame_vertical_origin():
+    mesh = _ramp_patch().to_mesh(SceneFrame(25, 55, origin_alt=10))
+    assert mesh.bounds()[0][2] == pytest.approx(-10)
+    assert mesh.bounds()[1][2] == pytest.approx(20)
+
+
+def test_fetch_patch_preserves_pixel_centres(monkeypatch):
+    import numpy as np
+    import rasterio
+    from rasterio.io import MemoryFile
+    from rasterio.transform import from_origin
+    from terrain import fetch_patch
+
+    with MemoryFile() as tile:
+        with tile.open(driver="GTiff", width=4, height=4, count=1, dtype="float32",
+                       transform=from_origin(55, 25.5, 0.125, 0.125)) as dataset:
+            dataset.write(np.arange(16, dtype="float32").reshape(4, 4), 1)
+        monkeypatch.setattr(rasterio, "open", lambda url: tile.open())
+        patch = fetch_patch((25.125, 55.125, 25.375, 55.375))
+
+    assert patch.contains(25.125, 55.125)
+    assert patch.contains(25.375, 55.375)
+    assert patch.elevation_at(25.3125, 55.1875) == pytest.approx(5)
+    assert patch.elevation_at(25.1875, 55.3125) == pytest.approx(10)
+
+
 def test_mesh_carries_elevation_into_z():
     mesh = _ramp_patch().to_mesh(DUBAI)
     zs = [v[2] for v in mesh.verts]

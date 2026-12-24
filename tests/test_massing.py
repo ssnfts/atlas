@@ -487,6 +487,16 @@ def test_without_terrain_buildings_stand_at_zero():
     assert zmin == pytest.approx(0.0)
 
 
+def test_ground_is_absolute_but_no_terrain_defaults_to_scene_zero():
+    frame = SceneFrame(25, 55, origin_alt=100)
+    building = _building_at(25, 55, tags={"height": "20", "min_height": "2"})
+    mesh = building_to_mesh(building, frame, lambda lat, lon: 105)
+    assert mesh.bounds()[0][2] == pytest.approx(7)
+    assert mesh.bounds()[1][2] == pytest.approx(25)
+    assert mesh.metadata["ground_m"] == 105
+    assert building_to_mesh(building, frame).bounds()[0][2] == pytest.approx(2)
+
+
 def test_flat_terrain_lifts_the_whole_building():
     building = _building_at(DUBAI.origin_lat, DUBAI.origin_lon, tags={"height": "20"})
     mesh = building_to_mesh(building, DUBAI, lambda lat, lon: 42.0)

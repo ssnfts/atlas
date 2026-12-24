@@ -260,8 +260,7 @@ class TerrainPatch:
             lat = self.south + (self.north - self.south) * row / (self.rows - 1)
             for col in cols:
                 lon = self.west + (self.east - self.west) * col / (self.cols - 1)
-                x, y, _ = frame.to_scene(lat, lon)
-                verts.append((x, y, self.elevations[row][col]))
+                verts.append(frame.to_scene(lat, lon, self.elevations[row][col]))
 
         width = len(cols)
         faces: list[tuple[int, int, int]] = []
@@ -317,7 +316,7 @@ def fetch_patch(
     """
     try:
         import rasterio
-        from rasterio.windows import from_bounds
+        from rasterio.windows import Window, from_bounds
     except ImportError as exc:  # pragma: no cover - environment dependent
         raise TerrainError(
             "reading Copernicus COGs needs rasterio (BSD-3): pip install rasterio"
@@ -354,8 +353,19 @@ def fetch_patch(
                     "indistinguishable from sea level."
                 )
 
-            window = from_bounds(west, south, east, north, dataset.transform)
+            # Raster windows use pixel edges. Enclose the request with sample
+            # centres so the patch can interpolate all the way to its edges.
+            request = from_bounds(west, south, east, north, dataset.transform)
+            left = math.floor(request.col_off - 0.5)
+            top = math.floor(request.row_off - 0.5)
+            right = math.ceil(request.col_off + request.width - 0.5)
+            bottom = math.ceil(request.row_off + request.height - 0.5)
+            if left < 0 or top < 0 or right >= dataset.width or bottom >= dataset.height:
+                raise TerrainError("Requested extent needs DEM samples beyond the tile edge")
+            window = Window(left, top, right - left + 1, bottom - top + 1)
             array = dataset.read(1, window=window)
+            west, north = dataset.xy(top, left)
+            east, south = dataset.xy(bottom, right)
     except TerrainError:
         raise
     except Exception as exc:

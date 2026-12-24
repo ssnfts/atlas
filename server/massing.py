@@ -681,14 +681,17 @@ def building_to_mesh(building: Building, frame: SceneFrame, ground=None) -> Mesh
         [frame.to_scene(lat, lon)[:2] for lat, lon in ring] for ring in building.inners
     ]
 
-    base_elevation = ground_under(building, ground) if ground is not None else 0.0
+    base_elevation = base_z = 0.0
+    if ground is not None:
+        base_elevation = ground_under(building, ground)
+        base_z = base_elevation - frame.origin_alt
 
     height = building.height_m - building.min_height_m
     mesh = extrude(
         outer,
         height,
         holes=holes,
-        base=base_elevation + building.min_height_m,
+        base=base_z + building.min_height_m,
         name=_mesh_name(building),
     )
     mesh.metadata.update(
